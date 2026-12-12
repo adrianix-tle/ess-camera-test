@@ -1,235 +1,43 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ESS Campus QR Scanner</title>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      max-width: 600px;
-      margin: 20px auto;
-      padding: 16px;
-      line-height: 1.5;
-    }
-    button {
-      padding: 12px 16px;
-      margin: 6px 4px 6px 0;
-      cursor: pointer;
-    }
-    #reader {
-      width: 100%;
-      margin-top: 16px;
-    }
-    #status {
-      background: #f1f1f1;
-      padding: 12px;
-      overflow-wrap: anywhere;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>TNHS ESS QR Scanner</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;max-width:640px;margin:18px auto;padding:16px;color:#17365d}h2{margin:0 0 8px}p{line-height:1.45}button{padding:12px 16px;margin:6px 6px 6px 0;border:0;border-radius:8px;background:#17365d;color:#fff;font-weight:700;font-size:15px}button:disabled{opacity:.5}#status{background:#eef3f8;border-radius:8px;padding:12px;overflow-wrap:anywhere}#reader{width:100%;margin-top:14px}#result{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f9fc;padding:10px;border-radius:8px;min-height:36px}.note{font-size:13px;color:#596b80}
+</style>
 </head>
 <body>
-  <h2>ESS Campus QR Scanner</h2>
-  <p>Scan a Pass Slip QR code to read its contents.</p>
-  <p id="status" role="status">Ready to scan.</p>
-
-  <button id="start" type="button">Start QR Scanner</button>
-  <button id="stop" type="button" disabled>Stop Scanner</button>
-
-  <div id="reader"></div>
-
-  <h3>Scanned QR content</h3>
-  <pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
-
-  
+<h2>TNHS ESS QR Scanner</h2>
+<p id="instructions">Use your camera to scan the QR code.</p>
+<p id="status" role="status">Ready to scan.</p>
+<button id="start" type="button">Start Back Camera</button>
+<button id="stop" type="button" disabled>Stop Scanner</button>
+<div id="reader"></div>
+<h3>Scan Result</h3>
+<div id="result"></div>
+<p class="note">Allow camera permission when Chrome asks. Keep this page open until the scan result is sent back to ESS.</p>
 <script>
-  
-"use strict";
-
-const status = document.getElementById("status");
-const resultEl = document.getElementById("result");
-const startButton = document.getElementById("start");
-const stopButton = document.getElementById("stop");
-
-// Read ESS authorization and selected gate from the URL fragment.
-const essParams = new URLSearchParams(window.location.hash.substring(1));
-const essToken = essParams.get("essToken") || "";
-const selectedGate = essParams.get("gate") || "";
-
-let scanner = null;
-let starting = false;
-let lastText = "";
-
-function showStatus(message) {
-  if (status) status.textContent = message;
-}
-
-// Check whether this scanner was opened from ESS.
-const openedFromESS =
-  Boolean(window.opener && !window.opener.closed);
-
-if (!essToken || !selectedGate || !openedFromESS) {
-  showStatus(
-    "Scanner opened without a complete ESS session. " +
-    "Please launch it using the ESS Dashboard."
-  );
-} else {
-  showStatus("ESS session connected. Ready to scan.");
-}
-
-async function startCamera() {
-  if (starting || scanner) return;
-
-  if (!window.isSecureContext) {
-    showStatus("Please open the scanner using HTTPS.");
-    return;
-  }
-
-  if (!navigator.mediaDevices?.getUserMedia) {
-    showStatus(
-      "Camera API unavailable. Open this page in Chrome using HTTPS."
-    );
-    return;
-  }
-
-  if (typeof Html5Qrcode === "undefined") {
-    showStatus("Scanner library not loaded. Check the Html5Qrcode script.");
-    return;
-  }
-
-  starting = true;
-  startButton.disabled = true;
-  showStatus("Requesting camera permission...");
-
-  const instance = new Html5Qrcode("reader");
-  scanner = instance;
-
-  try {
-    await instance.start(
-      { facingMode: "environment" },
-      {
-        fps: 10,
-        qrbox: { width: 220, height: 220 }
-      },
-      function (decodedText) {
-        if (decodedText === lastText) return;
-
-        lastText = decodedText;
-
-        if (resultEl) {
-          resultEl.textContent = decodedText;
-        }
-
-        // Send the QR result to the ESS Dashboard tab.
-        if (
-          window.opener &&
-          !window.opener.closed &&
-          essToken &&
-          selectedGate
-        ) {
-          window.opener.postMessage(
-            {
-              type: "ESS_QR_SCANNED",
-              text: decodedText,
-              essToken: essToken,
-              gate: selectedGate
-            },
-            "*"
-          );
-// Close scanner and return to ESS Dashboard.
-showStatus("QR scanned successfully. Returning to ESS...");
-
-setTimeout(function () {
-  window.close();
-}, 1000);
-          
-          showStatus("QR scanned. Result sent to ESS Dashboard.");
-        } else {
-          showStatus(
-            "QR read, but ESS connection is missing. " +
-            "Please reopen the scanner from ESS."
-          );
-        }
-      },
-      function () {
-        // Ignore frames without a detected QR code.
-      }
-    );
-
-    stopButton.disabled = false;
-
-    if (essToken && selectedGate && openedFromESS) {
-      showStatus("Camera running. Point it at a QR code.");
-    } else {
-      showStatus("Camera running, but no ESS session is connected.");
-    }
-
-  } catch (error) {
-    try {
-      await instance.clear();
-    } catch (_) {
-      // Ignore cleanup errors.
-    }
-
-    if (scanner === instance) scanner = null;
-
-    startButton.disabled = false;
-    stopButton.disabled = true;
-
-    if (error.name === "NotAllowedError") {
-      showStatus(
-        "Camera permission denied. Allow camera access in Chrome settings and retry."
-      );
-    } else {
-      showStatus(
-        "Could not start scanner: " +
-        (error.message || String(error))
-      );
-    }
-
-    console.error("ESS camera start error:", error);
-
-  } finally {
-    starting = false;
-  }
-}
-
-async function stopCamera() {
-  if (starting || !scanner) return;
-
-  const instance = scanner;
-  scanner = null;
-
-  stopButton.disabled = true;
-  showStatus("Stopping camera...");
-
-  try {
-    await instance.stop();
-  } catch (error) {
-    console.warn("Scanner stop warning:", error);
-  }
-
-  try {
-    await instance.clear();
-  } catch (error) {
-    console.warn("Scanner cleanup warning:", error);
-  }
-
-  startButton.disabled = false;
-  showStatus("Camera stopped.");
-}
-
-startButton.addEventListener("click", startCamera);
-stopButton.addEventListener("click", stopCamera);
-
-window.addEventListener("pagehide", function () {
-  if (scanner) {
-    scanner.stop().catch(function () {});
-  }
-});
-
+'use strict';
+const statusEl=document.getElementById('status');
+const resultEl=document.getElementById('result');
+const startButton=document.getElementById('start');
+const stopButton=document.getElementById('stop');
+const params=new URLSearchParams(location.hash.replace(/^#/,''));
+const mode=params.get('mode')||'PASS';
+const essToken=params.get('essToken')||'';
+const gate=params.get('gate')||'';
+let scanner=null,starting=false,lastText='';
+if(mode==='INSET') document.getElementById('instructions').textContent='Scan the daily INSET QR code displayed by the administrator.';
+else document.getElementById('instructions').textContent='Scan an approved employee Pass Slip QR code.';
+function showStatus(t){statusEl.textContent=t;}
+async function stopCamera(){if(!scanner)return;const instance=scanner;scanner=null;stopButton.disabled=true;try{await instance.stop();}catch(e){}try{await instance.clear();}catch(e){}startButton.disabled=false;}
+async function startCamera(){if(starting||scanner)return;if(!essToken){showStatus('Missing ESS login token. Close this tab and open the scanner from your logged-in ESS account.');return;}if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showStatus('Camera access requires HTTPS and a supported browser.');return;}if(typeof Html5Qrcode==='undefined'){showStatus('QR scanner library did not load. Check your internet connection.');return;}starting=true;startButton.disabled=true;showStatus('Requesting camera permission…');const instance=new Html5Qrcode('reader');scanner=instance;try{await instance.start({facingMode:'environment'},{fps:10,qrbox:{width:240,height:240}},async function(decodedText){if(!decodedText||decodedText===lastText)return;lastText=decodedText;resultEl.textContent=decodedText;showStatus('QR code detected. Sending result to ESS…');await stopCamera();if(window.opener&&!window.opener.closed){const data=mode==='INSET'?{type:'INSET_QR_SCANNED',text:decodedText,essToken:essToken}:{type:'ESS_QR_SCANNED',text:decodedText,essToken:essToken,gate:gate};window.opener.postMessage(data,'*');showStatus('Scan sent to ESS. You may close this tab.');}else{showStatus('No ESS page was found to receive this scan. Reopen the scanner from ESS.');}},function(){ });stopButton.disabled=false;showStatus('Camera running. Point the back camera at the QR code.');}catch(error){try{await instance.clear();}catch(e){}if(scanner===instance)scanner=null;startButton.disabled=false;stopButton.disabled=true;showStatus(error&&error.name==='NotAllowedError'?'Camera permission denied. Allow camera access in Chrome settings and retry.':'Could not start camera: '+(error.message||String(error)));}finally{starting=false;}}
+startButton.addEventListener('click',startCamera);
+stopButton.addEventListener('click',stopCamera);
+window.addEventListener('pagehide',function(){if(scanner){scanner.stop().catch(function(){});}});
 </script>
 </body>
 </html>
